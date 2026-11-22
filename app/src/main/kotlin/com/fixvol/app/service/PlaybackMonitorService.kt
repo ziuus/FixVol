@@ -6,9 +6,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -40,10 +42,13 @@ class PlaybackMonitorService : LifecycleService() {
     private lateinit var nativeVolumeController: NativeVolumeController
     private lateinit var eventCoordinator: EventCoordinator
     private lateinit var settingsRepository: SettingsRepository
+    private lateinit var audioRouteDetector: AudioRouteDetector
 
     private var currentSettings: FixVolSettings = FixVolSettings()
     private var currentVolumeLevel: Int = 0
     private var currentMaxVolume: Int = 0
+    private var isMuted: Boolean = false
+    private var volumeReceiver: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -51,7 +56,8 @@ class PlaybackMonitorService : LifecycleService() {
 
         nativeVolumeController = NativeVolumeController(this)
         eventCoordinator = EventCoordinator(nativeVolumeController)
-        playbackMonitor = PlaybackMonitor(this, AudioRouteDetector(this))
+        audioRouteDetector = AudioRouteDetector(this)
+        playbackMonitor = PlaybackMonitor(this, audioRouteDetector)
         settingsRepository = SettingsRepository(this)
 
         createNotificationChannel()
@@ -59,6 +65,28 @@ class PlaybackMonitorService : LifecycleService() {
 
         val notification = createNotification()
         startForeground(NOTIFICATION_ID, notification)
+
+        // Dynamic BroadcastReceiver for volume changes
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                    refreshCurrentVolume()
+                }
+            }
+        }
+        volumeReceiver = receiver
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+
+        // Monitor dynamic audio route changes
+        audioRouteDetector.startMonitoring { oldRoute, newRoute ->
+            Log.i(TAG, "Audio route changed from $oldRoute to $newRoute")
+            eventCoordinator.processRouteTransition(newRoute)
+        }
 
         // Observe settings changes
         settingsRepository.settingsFlow.onEach { settings ->
@@ -85,6 +113,15 @@ class PlaybackMonitorService : LifecycleService() {
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "PlaybackMonitorService onDestroy")
+        volumeReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to unregister volume receiver", e)
+            }
+        }
+        volumeReceiver = null
+        audioRouteDetector.stopMonitoring()
         playbackMonitor.stopMonitoring()
     }
 
@@ -109,6 +146,33 @@ class PlaybackMonitorService : LifecycleService() {
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to trigger volume from notification", e)
                 }
+            }
+            VOL_UP_ACTION -> {
+                Log.d(TAG, "Notification Vol+ action triggered")
+                val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                manager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                refreshCurrentVolume()
+            }
+            VOL_DOWN_ACTION -> {
+                Log.d(TAG, "Notification Vol- action triggered")
+                val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                manager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                refreshCurrentVolume()
+            }
+            MUTE_ACTION -> {
+                Log.d(TAG, "Notification Mute action triggered")
+                val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    manager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+                } else {
+                    val current = manager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                    if (current > 0) {
+                        manager?.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+                    } else {
+                        manager?.setStreamVolume(AudioManager.STREAM_MUSIC, 1, AudioManager.FLAG_SHOW_UI)
+                    }
+                }
+                refreshCurrentVolume()
             }
             SCREENSHOT_ACTION -> {
                 Log.d(TAG, "Notification screenshot action triggered")
@@ -159,23 +223,6 @@ class PlaybackMonitorService : LifecycleService() {
         }
     }
 
-    private fun toggleMonitoring() {
-        val newEnabled = !currentSettings.enabled
-        Log.d(TAG, "Toggle monitoring: $currentSettings.enabled -> $newEnabled")
-        currentSettings = currentSettings.copy(enabled = newEnabled)
-        lifecycleScope.launch {
-            settingsRepository.setEnabled(newEnabled)
-        }
-        if (newEnabled) {
-            if (!playbackMonitor.startMonitoring()) {
-                // Already running — just update state
-            }
-        } else {
-            playbackMonitor.stopMonitoring()
-        }
-        updateNotification()
-    }
-
     private fun openPowerMenu() {
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -224,11 +271,26 @@ class PlaybackMonitorService : LifecycleService() {
     private fun createNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("FixVol")
-            .setContentText("Volume: $currentVolumeLevel / $currentMaxVolume")
+            .setContentText(formatNotificationText(currentVolumeLevel, currentMaxVolume, isMuted, detailed = false))
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(
+                R.drawable.ic_menu_music,
+                "Vol +",
+                createVolUpPendingIntent()
+            )
+            .addAction(
+                R.drawable.ic_menu_music,
+                "Vol -",
+                createVolDownPendingIntent()
+            )
+            .addAction(
+                android.R.drawable.ic_lock_silent_mode_off,
+                "Mute",
+                createMutePendingIntent()
+            )
             .addAction(
                 R.drawable.ic_menu_music,
                 "Volume",
@@ -239,23 +301,44 @@ class PlaybackMonitorService : LifecycleService() {
                 "Screenshot",
                 createScreenshotPendingIntent()
             )
-            .addAction(
-                R.drawable.ic_menu_power,
-                "Lock",
-                createLockScreenPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_menu_power,
-                "Power Menu",
-                createPowerMenuPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_menu_info_details,
-                "Open App",
-                createOpenAppPendingIntent()
-            )
             .setContentIntent(createTriggerPendingIntent())
             .build()
+    }
+
+    private fun createVolUpPendingIntent(): PendingIntent {
+        val intent = Intent(this, PlaybackMonitorService::class.java).apply {
+            action = VOL_UP_ACTION
+        }
+        return PendingIntent.getService(
+            this,
+            VOL_UP_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun createVolDownPendingIntent(): PendingIntent {
+        val intent = Intent(this, PlaybackMonitorService::class.java).apply {
+            action = VOL_DOWN_ACTION
+        }
+        return PendingIntent.getService(
+            this,
+            VOL_DOWN_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun createMutePendingIntent(): PendingIntent {
+        val intent = Intent(this, PlaybackMonitorService::class.java).apply {
+            action = MUTE_ACTION
+        }
+        return PendingIntent.getService(
+            this,
+            MUTE_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private fun createTriggerPendingIntent(): PendingIntent {
@@ -322,17 +405,37 @@ class PlaybackMonitorService : LifecycleService() {
         val manager = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         currentVolumeLevel = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
         currentMaxVolume = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            manager.isStreamMute(AudioManager.STREAM_MUSIC)
+        } else {
+            currentVolumeLevel == 0
+        }
         updateNotification()
     }
 
     private fun updateNotification() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("FixVol")
-            .setContentText("Volume: $currentVolumeLevel / $currentMaxVolume — Native volume control active")
+            .setContentText(formatNotificationText(currentVolumeLevel, currentMaxVolume, isMuted, detailed = true))
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(
+                R.drawable.ic_menu_music,
+                "Vol +",
+                createVolUpPendingIntent()
+            )
+            .addAction(
+                R.drawable.ic_menu_music,
+                "Vol -",
+                createVolDownPendingIntent()
+            )
+            .addAction(
+                android.R.drawable.ic_lock_silent_mode_off,
+                "Mute",
+                createMutePendingIntent()
+            )
             .addAction(
                 R.drawable.ic_menu_music,
                 "Volume",
@@ -342,21 +445,6 @@ class PlaybackMonitorService : LifecycleService() {
                 R.drawable.ic_menu_camera,
                 "Screenshot",
                 createScreenshotPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_menu_power,
-                "Lock",
-                createLockScreenPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_menu_power,
-                "Power Menu",
-                createPowerMenuPendingIntent()
-            )
-            .addAction(
-                R.drawable.ic_menu_info_details,
-                "Open App",
-                createOpenAppPendingIntent()
             )
             .setContentIntent(createTriggerPendingIntent())
             .build()
@@ -370,15 +458,32 @@ class PlaybackMonitorService : LifecycleService() {
         private const val NOTIFICATION_ID = 1001
 
         const val TRIGGER_VOLUME_ACTION = "com.fixvol.app.ACTION_TRIGGER_VOLUME"
+        const val VOL_UP_ACTION = "com.fixvol.app.ACTION_VOL_UP"
+        const val VOL_DOWN_ACTION = "com.fixvol.app.ACTION_VOL_DOWN"
+        const val MUTE_ACTION = "com.fixvol.app.ACTION_MUTE"
+
+        // Aliases for compatibility
+        const val ACTION_VOLUME_UP = VOL_UP_ACTION
+        const val ACTION_VOLUME_DOWN = VOL_DOWN_ACTION
+        const val ACTION_VOLUME_MUTE = MUTE_ACTION
+
         const val SCREENSHOT_ACTION = "com.fixvol.app.ACTION_SCREENSHOT"
         const val LOCK_SCREEN_ACTION = "com.fixvol.app.ACTION_LOCK_SCREEN"
         const val POWER_MENU_ACTION = "com.fixvol.app.ACTION_POWER_MENU"
         const val OPEN_APP_ACTION = "com.fixvol.app.ACTION_OPEN_APP"
 
+        private const val VOL_UP_REQUEST_CODE = 10
+        private const val VOL_DOWN_REQUEST_CODE = 11
+        private const val MUTE_REQUEST_CODE = 12
         private const val SCREENSHOT_REQUEST_CODE = 2
         private const val LOCK_SCREEN_REQUEST_CODE = 3
         private const val POWER_MENU_REQUEST_CODE = 4
         private const val OPEN_APP_REQUEST_CODE = 5
+
+        fun formatNotificationText(volume: Int, maxVolume: Int, isMuted: Boolean, detailed: Boolean = true): String {
+            val volStr = if (isMuted) "Muted ($volume / $maxVolume)" else "$volume / $maxVolume"
+            return if (detailed) "Volume: $volStr — Native volume control active" else "Volume: $volStr"
+        }
 
         fun startService(context: Context) {
             val intent = Intent(context, PlaybackMonitorService::class.java)

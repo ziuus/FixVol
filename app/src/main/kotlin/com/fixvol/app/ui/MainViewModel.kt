@@ -11,6 +11,7 @@ import com.fixvol.app.data.FixVolSettings
 import com.fixvol.app.data.SettingsRepository
 import com.fixvol.app.rules.AppRule
 import com.fixvol.app.rules.RuleMode
+import com.fixvol.app.service.FloatingControlsService
 import com.fixvol.app.service.MonitoringController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,6 +87,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDebugLogging(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setDebugLogging(enabled)
+        }
+    }
+
+    fun setFloatingButtonEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingButtonEnabled(enabled)
+            if (enabled) {
+                FloatingControlsService.startService(getApplication())
+            } else {
+                FloatingControlsService.stopService(getApplication())
+            }
+        }
+    }
+
+    fun setFloatingPosition(x: Int, y: Int) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingPosition(x, y)
         }
     }
 

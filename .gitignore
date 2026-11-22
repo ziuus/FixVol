@@ -11,3 +11,4 @@ build/
 *.jks
 *.jks.b64
 .kotlin/
+.gradle/

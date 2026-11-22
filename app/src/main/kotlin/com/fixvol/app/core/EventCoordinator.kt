@@ -1,6 +1,7 @@
 package com.fixvol.app.core
 
 import com.fixvol.app.audio.AudioCategory
+import com.fixvol.app.audio.AudioRoute
 import com.fixvol.app.audio.PlaybackEvent
 import com.fixvol.app.rules.GlobalRules
 import com.fixvol.app.rules.AppRule
@@ -11,12 +12,15 @@ import android.util.Log
 class EventCoordinator(
     private val nativeVolumeController: NativeVolumeController,
     var cooldownMs: Long = DEFAULT_COOLDOWN_MS,
-    var triggerOnlyOnFirstPlay: Boolean = true
+    var triggerOnlyOnFirstPlay: Boolean = true,
+    private val timeProvider: () -> Long = { System.currentTimeMillis() }
 ) {
 
     private var lastTriggeredTimestamp: Long = 0L
     private var lastTriggeredKey: String? = null
     private val activeSessions = mutableMapOf<String, Long>()
+    private var lastAudioRoute: AudioRoute = AudioRoute.UNKNOWN
+    private val activeSessionIds = mutableMapOf<String, Int>()
 
     // Debug statistics tracking
     var totalEventsCount: Long = 0
@@ -48,11 +52,32 @@ class EventCoordinator(
         }
 
         val eventKey = "${event.packageName ?: event.uid ?: "unknown"}:${event.category}"
-        val now = System.currentTimeMillis()
+        val now = timeProvider()
+
+        val isRouteTransition = event.audioRoute != AudioRoute.UNKNOWN &&
+                lastAudioRoute != AudioRoute.UNKNOWN &&
+                event.audioRoute != lastAudioRoute
+
+        if (event.audioRoute != AudioRoute.UNKNOWN) {
+            lastAudioRoute = event.audioRoute
+        }
+
+        val isSessionTrackChange = event.audioSessionId != null &&
+                activeSessionIds[eventKey] != null &&
+                event.audioSessionId != activeSessionIds[eventKey]
+
+        val isTrackChange = event.isTrackChange || isSessionTrackChange
+        if (event.audioSessionId != null) {
+            activeSessionIds[eventKey] = event.audioSessionId
+        }
 
         // Active Session Check ("First Play Only" feature)
+        // Track changes and audio route transitions are NOT suppressed as continuous playback
         val lastSessionTime = activeSessions[eventKey]
-        val isOngoingSession = lastSessionTime != null && (now - lastSessionTime < SESSION_TIMEOUT_MS)
+        val isOngoingSession = lastSessionTime != null &&
+                (now - lastSessionTime < SESSION_TIMEOUT_MS) &&
+                !isTrackChange &&
+                !isRouteTransition
         activeSessions[eventKey] = now
 
         if (triggerOnlyOnFirstPlay && isOngoingSession) {
@@ -62,8 +87,9 @@ class EventCoordinator(
             return RuleDecision.IGNORE
         }
 
-        // Debouncing / Cooldown check
-        if (now - lastTriggeredTimestamp < cooldownMs && eventKey == lastTriggeredKey) {
+        // Debouncing / Cooldown check:
+        // Legitimate track changes and route transitions bypass the duplicate cooldown window
+        if (!isTrackChange && !isRouteTransition && now - lastTriggeredTimestamp < cooldownMs && eventKey == lastTriggeredKey) {
             ignoredCount++
             lastActionDescription = "Ignored duplicate within cooldown (${now - lastTriggeredTimestamp}ms)"
             Log.d(TAG, "Debounced duplicate event: $eventKey")
@@ -94,12 +120,45 @@ class EventCoordinator(
         }
     }
 
+    fun processRouteTransition(
+        newRoute: AudioRoute,
+        category: AudioCategory = AudioCategory.MEDIA
+    ): RuleDecision {
+        if (newRoute == AudioRoute.UNKNOWN || newRoute == lastAudioRoute) {
+            return RuleDecision.IGNORE
+        }
+        val now = timeProvider()
+        if (now - lastTriggeredTimestamp < MIN_GLOBAL_COOLDOWN_MS) {
+            ignoredCount++
+            lastActionDescription = "Ignored rapid route trigger (${now - lastTriggeredTimestamp}ms)"
+            return RuleDecision.IGNORE
+        }
+        lastAudioRoute = newRoute
+        val success = nativeVolumeController.requestVolumeUi(category)
+        return if (success) {
+            triggeredCount++
+            lastTriggeredTimestamp = now
+            lastActionDescription = "Triggered native volume UI for route transition to $newRoute"
+            Log.i(TAG, "Triggered native volume UI for route transition to $newRoute")
+            RuleDecision.SHOW
+        } else {
+            ignoredCount++
+            lastActionDescription = "Native volume UI call failed for route transition"
+            return RuleDecision.IGNORE
+        }
+    }
+
     fun resetStats() {
         totalEventsCount = 0
         triggeredCount = 0
         ignoredCount = 0
         lastEvent = null
         lastActionDescription = "Stats reset"
+        lastTriggeredTimestamp = 0L
+        lastTriggeredKey = null
+        activeSessions.clear()
+        activeSessionIds.clear()
+        lastAudioRoute = AudioRoute.UNKNOWN
     }
 
     companion object {

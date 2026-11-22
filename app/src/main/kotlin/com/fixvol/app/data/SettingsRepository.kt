@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,7 +20,10 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class FixVolSettings(
     val enabled: Boolean = true,
-    val floatingControlsEnabled: Boolean = true,
+    val floatingButtonEnabled: Boolean = true,
+    val floatingControlsEnabled: Boolean = floatingButtonEnabled,
+    val floatingButtonX: Int = 0,
+    val floatingButtonY: Int = 100,
     val globalRules: GlobalRules = GlobalRules(),
     val appRules: Map<String, AppRule> = emptyMap(),
     val cooldownMs: Long = 2500L,
@@ -27,10 +31,21 @@ data class FixVolSettings(
     val debugLogging: Boolean = false
 )
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(
+    context: Context? = null,
+    dataStoreOverride: DataStore<Preferences>? = null
+) {
+
+    private val dataStore: DataStore<Preferences> = dataStoreOverride
+        ?: (context?.dataStore ?: throw IllegalArgumentException("Either context or dataStoreOverride must be provided"))
 
     private val KEY_ENABLED = booleanPreferencesKey("enabled")
     private val KEY_FLOATING_CONTROLS_ENABLED = booleanPreferencesKey("floating_controls_enabled")
+    private val KEY_FLOATING_BUTTON_ENABLED = booleanPreferencesKey("floating_button_enabled")
+    private val KEY_OVERLAY_X = intPreferencesKey("overlay_x")
+    private val KEY_OVERLAY_Y = intPreferencesKey("overlay_y")
+    private val KEY_FLOATING_BUTTON_X = intPreferencesKey("floating_button_x")
+    private val KEY_FLOATING_BUTTON_Y = intPreferencesKey("floating_button_y")
     private val KEY_COOLDOWN_MS = longPreferencesKey("cooldown_ms")
     private val KEY_FIRST_PLAY_ONLY = booleanPreferencesKey("first_play_only")
     private val KEY_DEBUG_LOGGING = booleanPreferencesKey("debug_logging")
@@ -47,9 +62,12 @@ class SettingsRepository(private val context: Context) {
 
     private val KEY_APP_RULES_SERIALIZED = stringPreferencesKey("app_rules_json")
 
-    val settingsFlow: Flow<FixVolSettings> = context.dataStore.data.map { prefs ->
+    val settingsFlow: Flow<FixVolSettings> = dataStore.data.map { prefs ->
         val enabled = prefs[KEY_ENABLED] ?: true
-        val floatingControlsEnabled = prefs[KEY_FLOATING_CONTROLS_ENABLED] ?: true
+        val floatingButtonEnabled = prefs[KEY_FLOATING_BUTTON_ENABLED]
+            ?: prefs[KEY_FLOATING_CONTROLS_ENABLED] ?: true
+        val floatingButtonX = prefs[KEY_OVERLAY_X] ?: prefs[KEY_FLOATING_BUTTON_X] ?: 0
+        val floatingButtonY = prefs[KEY_OVERLAY_Y] ?: prefs[KEY_FLOATING_BUTTON_Y] ?: 100
         val cooldownMs = prefs[KEY_COOLDOWN_MS] ?: 2500L
         val triggerOnlyOnFirstPlay = prefs[KEY_FIRST_PLAY_ONLY] ?: true
         val debugLogging = prefs[KEY_DEBUG_LOGGING] ?: false
@@ -71,7 +89,10 @@ class SettingsRepository(private val context: Context) {
 
         FixVolSettings(
             enabled = enabled,
-            floatingControlsEnabled = floatingControlsEnabled,
+            floatingButtonEnabled = floatingButtonEnabled,
+            floatingControlsEnabled = floatingButtonEnabled,
+            floatingButtonX = floatingButtonX,
+            floatingButtonY = floatingButtonY,
             globalRules = GlobalRules(enabled = enabled, categoryRules = categoryRules),
             appRules = appRules,
             cooldownMs = cooldownMs,
@@ -81,19 +102,37 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_ENABLED] = enabled
         }
     }
 
-    suspend fun setFloatingControlsEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+    suspend fun setFloatingButtonEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_FLOATING_BUTTON_ENABLED] = enabled
             prefs[KEY_FLOATING_CONTROLS_ENABLED] = enabled
         }
     }
 
+    suspend fun setFloatingControlsEnabled(enabled: Boolean) {
+        setFloatingButtonEnabled(enabled)
+    }
+
+    suspend fun setFloatingPosition(x: Int, y: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_OVERLAY_X] = x
+            prefs[KEY_OVERLAY_Y] = y
+            prefs[KEY_FLOATING_BUTTON_X] = x
+            prefs[KEY_FLOATING_BUTTON_Y] = y
+        }
+    }
+
+    suspend fun setFloatingButtonPosition(x: Int, y: Int) {
+        setFloatingPosition(x, y)
+    }
+
     suspend fun setCategoryEnabled(category: AudioCategory, enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             when (category) {
                 AudioCategory.MEDIA -> prefs[KEY_CAT_MEDIA] = enabled
                 AudioCategory.ALARM -> prefs[KEY_CAT_ALARM] = enabled
@@ -108,7 +147,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setAppRule(appRule: AppRule) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val currentRules = deserializeAppRules(prefs[KEY_APP_RULES_SERIALIZED] ?: "").toMutableMap()
             currentRules[appRule.packageName] = appRule
             prefs[KEY_APP_RULES_SERIALIZED] = serializeAppRules(currentRules)
@@ -116,19 +155,19 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setCooldownMs(cooldownMs: Long) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_COOLDOWN_MS] = cooldownMs
         }
     }
 
     suspend fun setTriggerOnlyOnFirstPlay(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_FIRST_PLAY_ONLY] = enabled
         }
     }
 
     suspend fun setDebugLogging(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_DEBUG_LOGGING] = enabled
         }
     }

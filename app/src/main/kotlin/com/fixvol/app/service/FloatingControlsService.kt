@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -72,7 +74,7 @@ class FloatingControlsService : LifecycleService() {
             currentSettings = settings
             eventCoordinator.cooldownMs = settings.cooldownMs
             eventCoordinator.triggerOnlyOnFirstPlay = settings.triggerOnlyOnFirstPlay
-            if (!settings.enabled) {
+            if (!settings.enabled || !settings.floatingButtonEnabled) {
                 stopSelf()
             }
         }.launchIn(lifecycleScope)
@@ -174,13 +176,79 @@ class FloatingControlsService : LifecycleService() {
                 or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 0
-            y = 100 // offset from top
+            gravity = Gravity.TOP or Gravity.START
+            x = currentSettings.floatingButtonX
+            y = currentSettings.floatingButtonY
             screenOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
         }
 
-        overlayView = inflater.inflate(R.layout.floating_controls, null).apply {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var isDragging = false
+
+        val container = object : FrameLayout(this) {
+            private var startX = 0f
+            private var startY = 0f
+            private val touchSlop = 10f
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = ev.rawX
+                        startY = ev.rawY
+                        initialX = layoutParams.x
+                        initialY = layoutParams.y
+                        initialTouchX = ev.rawX
+                        initialTouchY = ev.rawY
+                        isDragging = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = Math.abs(ev.rawX - startX)
+                        val dy = Math.abs(ev.rawY - startY)
+                        if (dx > touchSlop || dy > touchSlop) {
+                            isDragging = true
+                            return true
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_MOVE -> {
+                        if (isDragging) {
+                            val dx = (event.rawX - initialTouchX).toInt()
+                            val dy = (event.rawY - initialTouchY).toInt()
+                            layoutParams.x = initialX + dx
+                            layoutParams.y = initialY + dy
+                            try {
+                                windowManager?.updateViewLayout(this, layoutParams)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to update overlay view layout", e)
+                            }
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (isDragging) {
+                            isDragging = false
+                            lifecycleScope.launch {
+                                settingsRepository.setFloatingPosition(layoutParams.x, layoutParams.y)
+                            }
+                            return true
+                        }
+                    }
+                }
+                return super.onTouchEvent(event)
+            }
+        }
+
+        inflater.inflate(R.layout.floating_controls, container, true)
+
+        container.apply {
             findViewById<ImageButton>(R.id.btn_volume).setOnClickListener {
                 val intent = Intent(this@FloatingControlsService, FloatingControlsService::class.java)
                 intent.action = TRIGGER_VOLUME_ACTION
@@ -212,6 +280,8 @@ class FloatingControlsService : LifecycleService() {
                 startService(intent)
             }
         }
+
+        overlayView = container
 
         try {
             windowManager?.addView(overlayView, layoutParams)

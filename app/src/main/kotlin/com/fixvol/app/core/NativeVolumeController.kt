@@ -5,9 +5,9 @@ import android.media.AudioManager
 import android.util.Log
 import com.fixvol.app.audio.AudioCategory
 
-open class NativeVolumeController(private val context: Context) {
+open class NativeVolumeController(private val context: Context? = null) {
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     data class TestResult(
         val success: Boolean,
