@@ -109,12 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testVolumePanel() {
         val result = nativeVolumeController.testNativeVolumePanel(AudioCategory.MEDIA)
-        val message = if (result.success) {
-            "✓ Volume panel displayed! Volume verified unchanged (${result.volumeBefore} -> ${result.volumeAfter})"
-        } else {
-            "✗ Test failed or volume changed (${result.volumeBefore} vs ${result.volumeAfter})"
-        }
-        _testResult.value = message
+        _testResult.value = NativeVolumeController.describePanelTest(result)
     }
 
     fun clearTestResult() {

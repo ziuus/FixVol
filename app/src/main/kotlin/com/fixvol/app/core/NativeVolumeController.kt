@@ -13,7 +13,8 @@ open class NativeVolumeController(private val context: Context? = null) {
         val success: Boolean,
         val volumeBefore: Int,
         val volumeAfter: Int,
-        val streamType: Int
+        val streamType: Int,
+        val requestAccepted: Boolean = success
     )
 
     open fun requestVolumeUi(category: AudioCategory): Boolean {
@@ -38,16 +39,11 @@ open class NativeVolumeController(private val context: Context? = null) {
         val manager = audioManager ?: return TestResult(false, -1, -1, -1)
         val streamType = mapCategoryToStreamType(category)
 
-        val volumeBefore = manager.getStreamVolume(streamType)
-        val triggered = requestVolumeUi(category)
-        val volumeAfter = manager.getStreamVolume(streamType)
-
-        val success = triggered && (volumeBefore == volumeAfter)
-        Log.d(
-            TAG,
-            "Test result: success=$success before=$volumeBefore after=$volumeAfter stream=$streamType"
+        return runPanelTest(
+            streamType,
+            readVolume = { manager.getStreamVolume(streamType) },
+            requestPanel = { requestVolumeUi(category) }
         )
-        return TestResult(success, volumeBefore, volumeAfter, streamType)
     }
 
     private fun mapCategoryToStreamType(category: AudioCategory): Int {
@@ -64,6 +60,26 @@ open class NativeVolumeController(private val context: Context? = null) {
     }
 
     companion object {
+        internal fun runPanelTest(
+            streamType: Int,
+            readVolume: () -> Int,
+            requestPanel: () -> Boolean
+        ): TestResult {
+            val before = try { readVolume() } catch (e: Exception) { -1 }
+            if (before < 0) return TestResult(false, -1, -1, streamType, false)
+            val accepted = try { requestPanel() } catch (e: Exception) { false }
+            val after = try { readVolume() } catch (e: Exception) { -1 }
+            return TestResult(accepted && after >= 0 && before == after, before, after, streamType, accepted)
+        }
+
+        internal fun describePanelTest(result: TestResult): String = when {
+            result.volumeBefore < 0 -> "✗ Could not read initial volume; panel request not tested."
+            !result.requestAccepted -> "✗ Android rejected or could not complete the panel request."
+            result.volumeAfter < 0 -> "Panel request accepted, but volume readback unavailable. Check whether the panel appeared."
+            !result.success -> "Panel request accepted; volume changed during the test (${result.volumeBefore} → ${result.volumeAfter}). Check the panel manually."
+            else -> "✓ Panel request accepted; volume unchanged (${result.volumeBefore} → ${result.volumeAfter}). Confirm visually whether the panel appeared."
+        }
+
         private const val TAG = "NativeVolumeController"
     }
 }

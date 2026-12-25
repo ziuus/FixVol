@@ -23,7 +23,7 @@ class PlaybackMonitor(
     private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
 
-    private var callback: AudioManager.AudioPlaybackCallback? = null
+    private val registration = PlaybackCallbackRegistration<AudioManager.AudioPlaybackCallback>()
     private val uidPackageCache = mutableMapOf<Int, String>()
 
     fun startMonitoring(): Boolean {
@@ -32,37 +32,40 @@ class PlaybackMonitor(
             return false
         }
 
-        if (callback != null) return true
-
-        val monitorCallback = object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
-                handlePlaybackConfigs(configs)
-            }
+        val manager = audioManager ?: run {
+            Log.w(TAG, "AudioManager unavailable")
+            return false
         }
-
-        try {
-            audioManager?.registerAudioPlaybackCallback(monitorCallback, null)
-            callback = monitorCallback
+        val wasRegistered = registration.isRegistered
+        val registered = registration.start(
+            create = {
+                object : AudioManager.AudioPlaybackCallback() {
+                    override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                        handlePlaybackConfigs(configs)
+                    }
+                }
+            },
+            register = { manager.registerAudioPlaybackCallback(it, null) },
+            onFailure = { Log.e(TAG, "Failed to register AudioPlaybackCallback", it) }
+        )
+        if (!registered) return false
+        if (!wasRegistered) {
             Log.d(TAG, "AudioPlaybackCallback registered successfully")
-
-            // Inspect currently active configs on start
-            audioManager?.activePlaybackConfigurations?.let { handlePlaybackConfigs(it) }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to register AudioPlaybackCallback", e)
+            // A snapshot failure does not invalidate a successfully registered callback.
+            try {
+                handlePlaybackConfigs(manager.activePlaybackConfigurations)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to inspect active playback configurations", e)
+            }
         }
         return true
     }
 
     fun stopMonitoring() {
-        callback?.let {
-            try {
-                audioManager?.unregisterAudioPlaybackCallback(it)
-                Log.d(TAG, "AudioPlaybackCallback unregistered")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to unregister AudioPlaybackCallback", e)
-            }
-        }
-        callback = null
+        registration.stop(
+            unregister = { audioManager?.unregisterAudioPlaybackCallback(it) },
+            onFailure = { Log.e(TAG, "Failed to unregister AudioPlaybackCallback", it) }
+        )
     }
 
     private fun handlePlaybackConfigs(configs: List<AudioPlaybackConfiguration>) {
