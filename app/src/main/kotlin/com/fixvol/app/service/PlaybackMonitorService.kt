@@ -126,6 +126,7 @@ class PlaybackMonitorService : LifecycleService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             TRIGGER_VOLUME_ACTION -> {
                 Log.d(TAG, "Notification tap triggered volume panel request")

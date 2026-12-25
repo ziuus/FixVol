@@ -40,7 +40,7 @@ import java.util.Locale
 
 /**
  * Reusable screenshot capture component using MediaProjection + HardwareBuffer.
- * Works on API 29+ (Android 10+). Shows capture status inline.
+ * Capture is enabled on API 30+ (Android 11+). Shows capture status inline.
  *
  * Usage: place one instance per screen that needs screenshot capability.
  * Each instance manages its own permission launcher and internal state.
@@ -62,6 +62,15 @@ fun ScreenshotCapture(
     fun performCapture() {
         val proj = projection ?: return
         scope.launch(Dispatchers.IO) {
+            // This component's capture button is restricted to Android 11+.
+            // Enforce the same requirement at the actual API call site.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                withContext(Dispatchers.Main) {
+                    status = "Requires Android 11 or higher"
+                    isCapturing = false
+                }
+                return@launch
+            }
             try {
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
                 val display = wm.defaultDisplay
@@ -152,7 +161,7 @@ fun ScreenshotCapture(
                 )
                 Text(
                     text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
-                        "Requires Android 10 or higher"
+                        "Requires Android 11 or higher"
                     else
                         "Capture current screen for debugging",
                     style = MaterialTheme.typography.bodyMedium,

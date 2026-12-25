@@ -1,8 +1,8 @@
 .PHONY: build debug release clean test lint changelog tag push all
 
 # FixVol — local build automation
-# Relies on JAVA_HOME pointing to JDK 17+
-JAVA_HOME ?= /usr/lib/jvm/java-17-openjdk
+# Honor an explicitly configured JAVA_HOME. Otherwise let gradlew find
+# Java on PATH, rather than assuming one distribution's JDK directory.
 export JAVA_HOME
 
 GRADLE = ./gradlew --no-daemon
