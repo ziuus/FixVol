@@ -14,12 +14,7 @@ Play audio. FixVol detects it. Android's native volume panel appears.
 
 FixVol is a tiny, open-source Android utility that restores convenient volume control on phones whose physical volume buttons are broken, unreliable, inaccessible, or inconvenient.
 
-FixVol should feel almost invisible.
-
-* It does not replace Android's volume interface.
-* It does not create floating controls or bubbles.
-* It does not create its own volume slider or overlay.
-* It uses the **real Android SystemUI volume controller**.
+FixVol uses the **real Android SystemUI volume controller** rather than replacing Android's volume slider. The separate floating quick-controls feature can be disabled; displaying it over other apps requires Android's overlay permission.
 
 ---
 
@@ -39,7 +34,7 @@ Request Android native volume UI (adjustStreamVolume)
 Android SystemUI volume panel appears
 ```
 
-The actual volume level remains 100% unchanged.
+The automatic native-panel request uses `ADJUST_SAME` to ask Android to leave the volume unchanged. Explicit volume-up, volume-down and mute controls are separate actions.
 
 ---
 
@@ -50,7 +45,7 @@ The actual volume level remains 100% unchanged.
 - **Smart Debouncing**: Prevents repetitive volume UI triggers on audio state changes.
 - **100% Offline & Private**: Zero analytics, zero cloud services, zero remote configuration, zero tracking, zero advertising.
 - **Material 3 Design**: Built using Kotlin, Jetpack Compose, and DataStore.
-- **Zero Heavy Permissions**: No accessibility hacks, no screen overlay permissions, no microphone access.
+- **Permissions**: No accessibility service or microphone permission is declared. Floating controls require display-over-other-apps permission; screenshots request Android's screen-capture consent.
 
 ---
 
@@ -60,11 +55,9 @@ The actual volume level remains 100% unchanged.
 
 ### Supported Android Versions Matrix
 
-| Android Version | Playback Monitoring | Native UI Trigger | Background Service |
-| :--- | :--- | :--- | :--- |
-| **Android 10 – 13** | Fully Supported | Fully Supported | Optional |
-| **Android 14 – 15** | Fully Supported | Fully Supported | Required (Foreground Service) |
-| **Android 16 – 17** | Fully Supported | Hardening Compliant | Required |
+The current Android build declares `minSdk = 26` (Android 8) and `targetSdk = 35` (Android 15). Those settings indicate install eligibility and the targeted API, not proven compatibility on each Android or OEM version. Playback monitoring and floating controls use foreground services; screenshots require screen-capture consent. In particular, the current manifest does not yet declare the `mediaProjection` foreground-service type required for target API 34+, so screenshots on Android 14+ remain unverified and may fail.
+
+Device-specific validation of background monitoring, native-panel triggering, screenshots, and power/lock controls is still needed.
 
 ---
 
@@ -194,14 +187,14 @@ The release workflow triggers automatically, builds a signed APK named `FixVol-v
 
 FixVol:
 
-- Does not collect personal data.
+- Does not upload personal data; playback metadata and app rules are handled locally.
 - Does not send data to any server.
 - Does not require an account.
 - Does not use advertising.
 - Does not use analytics or crash reporting.
 - Does not record microphone audio or inspect media contents.
-- Operates fully offline — no internet permission declared.
-- Stores user settings locally on-device using Jetpack DataStore.
+- Operates fully offline — no internet permission is declared in the app manifest.
+- Stores user settings locally on-device using Jetpack DataStore; successful user-requested screenshots are written to app-specific storage. Local diagnostic logs can include app identifiers and playback metadata.
 
 Read the full [`PRIVACY.md`](PRIVACY.md).
 

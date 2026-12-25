@@ -1,6 +1,6 @@
 # Privacy Policy for FixVol
 
-**Last updated: September 10, 2026**
+**Last updated: December 25, 2026**
 
 FixVol is designed with privacy as a foundational principle.
 
@@ -8,44 +8,46 @@ FixVol is designed with privacy as a foundational principle.
 
 ## 1. No Data Collection
 
-FixVol **does not collect, store, or transmit any personal data**.
+FixVol is designed to process information locally rather than send it to a remote service. Playback monitoring handles package names, Android app UIDs (when the platform exposes them), audio usage/category and route metadata. Local Android diagnostic logs may include these identifiers and metadata. User-defined per-app rules are saved on-device.
 
-Specifically:
+The app does not request:
 
-- No personal identification information
-- No IP addresses or location data
-- No audio content recordings
-- No microphone data
-- No app usage statistics or telemetry
-- No crash logs sent to external servers
+- Microphone access or audio-content recording
+- Location access
+
+The application source does not implement analytics or remote crash reporting.
 
 ---
 
 ## 2. No Network Access
 
-FixVol is an entirely offline Android system utility. It does not declare an `INTERNET` permission and never connects to remote servers. All functionality works without any network connectivity.
+FixVol is an entirely offline Android system utility. The app manifest does not declare `INTERNET`; application functionality is designed to operate without connectivity.
 
 ---
 
 ## 3. No Advertising or Tracking
 
-FixVol contains no advertising SDKs, no analytics libraries, and no tracking code of any kind. There are no third-party dependencies that collect or transmit data.
+FixVol contains no advertising SDKs, no analytics libraries, and no tracking code of any kind. The application source does not include an advertising or analytics integration.
 
 ---
 
 ## 4. Local On-Device Storage
 
-FixVol stores user preferences (such as global audio category toggles, per-app rules, and cooldown settings) exclusively on your device using Android's Jetpack DataStore framework. This data never leaves your device.
+FixVol stores user preferences (such as global audio category toggles, per-app rules, and cooldown settings) exclusively on your device using Android's Jetpack DataStore framework. Successful screenshots requested through the app are saved as local image files under its app-specific external-files `screenshots` directory. Screenshots may contain sensitive on-screen information and require Android's capture consent.
 
 ---
 
 ## 5. Permissions
 
-FixVol uses only the minimal set of standard system permissions required for operation:
+The app's manifest declares the following permissions:
 
 - `FOREGROUND_SERVICE`: Used to keep playback event monitoring active when configured by the user.
 - `FOREGROUND_SERVICE_SPECIAL_USE`: Declares the foreground service subtype required by Android 14+.
-- `POST_NOTIFICATIONS`: Used exclusively to display the required, ongoing status notification when the foreground service is active.
+- `POST_NOTIFICATIONS`: Used for the ongoing foreground-service status notification and its quick-control actions.
+- `SYSTEM_ALERT_WINDOW`: Required for the separate floating quick-controls feature to display over other apps. This feature can be disabled.
+- `RECEIVE_BOOT_COMPLETED`: Allows configured monitoring and floating controls to restart after the device boots.
+
+Screen capture uses Android's MediaProjection permission prompt; the manifest does not currently declare a microphone permission.
 
 ---
 
