@@ -102,6 +102,7 @@ class FloatingControlsService : LifecycleService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             TRIGGER_VOLUME_ACTION -> {
                 Log.d(TAG, "Floating control: volume panel triggered")
