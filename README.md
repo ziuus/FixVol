@@ -116,22 +116,22 @@ cd FixVol
 ### One-tap install
 
 <p align="center">
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%253Fid%253Dcom.fixvol.app%2526url%253Dhttps%253A%252F%252Fgithub.com%252Fziuus%252FFixVol%2526author%253Dziuus%2526name%253DFixVol">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522com.fixvol.app%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fziuus%252FFixVol%2522%252C%2522author%2522%253A%2522ziuus%2522%252C%2522name%2522%253A%2522FixVol%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522apkFilterRegEx%255C%2522%253A%255C%2522%255EFixVol-v%255B0-9%255D%252B%255C%255C%255C%255C.%255B0-9%255D%252B%255C%255C%255C%255C.%255B0-9%255D%252B%255C%255C%255C%255C.apk%2524%255C%2522%252C%255C%2522includePrereleases%255C%2522%253Afalse%257D%2522%257D">
     <img src="assets/badge_obtainium.png" alt="Install with Obtainium" width="260">
   </a>
 </p>
 
-Tap the badge above. If you have Obtainium installed, it imports FixVol immediately. If not, you'll get a link to install Obtainium first.
+Tap the badge above and review the app configuration in Obtainium before confirming. The preset filters stable, named FixVol release APKs so the separate CI/debug APK is not selected. If Obtainium is not installed, the redirect offers its download page.
 
 ### Manual setup
 
 1. Install Obtainium from its [GitHub Releases](https://github.com/ImranR98/Obtainium/releases) or [F-Droid](https://f-droid.org/packages/dev.imranr.obtainium.fdroid/).
 2. Tap **Add App**.
 3. Enter the source URL: `https://github.com/ziuus/FixVol`
-4. Obtainium detects the latest GitHub Release and downloads `FixVol-vX.Y.Z.apk` automatically.
-5. Tap **Install** when prompted.
+4. Under **Filter APKs by Regular Expression**, enter `^FixVol-v[0-9]+\.[0-9]+\.[0-9]+\.apk$`. The stable named release APK is the intended install asset; the current release also contains a distinct `app-debug.apk` for testing. This filter avoids picking the debug APK.
+5. Review the matching version and tap **Install** when prompted. Alternatively, download the named `FixVol-vX.Y.Z.apk` directly from [GitHub Releases](https://github.com/ziuus/FixVol/releases/latest).
 
-Future releases are downloaded and applied automatically in the background.
+Obtainium can check for subsequent updates using this filter. Background installation depends on Android and your Obtainium settings. If Android reports a signing-certificate mismatch, do not uninstall your existing app or erase its settings just to force an update; report the issue so the release-signing path can be checked.
 
 ---
 
