@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.fixvol.app.audio.AudioCategory
 import com.fixvol.app.data.AppMetadata
 import com.fixvol.app.rules.RuleMode
+import com.fixvol.app.service.PlaybackMonitorService
 import com.fixvol.app.ui.theme.*
 import coil.compose.AsyncImage
 import com.fixvol.app.ui.QuickControlsCard
@@ -44,8 +45,7 @@ fun MainScreen(
     val testResult by viewModel.testResult.collectAsState()
     val serviceRunning by viewModel.serviceRunning.collectAsState()
 
-    // Show actual service state, not just the stored setting
-    val effectiveEnabled = if (serviceRunning) settings.enabled else false
+    val monitoringStatus by PlaybackMonitorService.monitoringStatus.collectAsState()
 
     Scaffold(
         topBar = {
@@ -92,6 +92,7 @@ fun MainScreen(
                     StatusCard(
                         settings = settings,
                         serviceRunning = serviceRunning,
+                        monitoringStatus = monitoringStatus,
                         onToggle = { enabled -> viewModel.toggleMasterEnable(enabled) }
                     )
                 }
@@ -159,10 +160,13 @@ fun MainScreen(
 fun StatusCard(
     settings: com.fixvol.app.data.FixVolSettings,
     serviceRunning: Boolean,
+    monitoringStatus: PlaybackMonitorService.MonitoringStatus,
     onToggle: (Boolean) -> Unit
 ) {
     // Effective state for display: shows the actual service state, not just stored setting
-    val effectiveEnabled = serviceRunning && settings.enabled
+    val effectiveEnabled = settings.enabled && monitoringStatus == PlaybackMonitorService.MonitoringStatus.LISTENING
+    val unavailable = settings.enabled && monitoringStatus == PlaybackMonitorService.MonitoringStatus.UNAVAILABLE
+    val starting = settings.enabled && monitoringStatus == PlaybackMonitorService.MonitoringStatus.STARTING
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -187,19 +191,26 @@ fun StatusCard(
                         .clip(CircleShape)
                         .background(
                             if (effectiveEnabled) StatusActiveGreen
-                            else if (serviceRunning) StatusActiveGreen.copy(alpha = 0.4f)
+                            else if (starting) StatusActiveGreen.copy(alpha = 0.4f)
                             else StatusPausedAmber
                         )
                 )
                 Column {
                     Text(
-                        text = if (effectiveEnabled) "Active" else "Paused",
+                        text = when {
+                            effectiveEnabled -> "Active"
+                            unavailable -> "Automatic monitoring unavailable"
+                            starting -> "Starting"
+                            else -> "Paused"
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
                     Text(
                         text = when {
-                            effectiveEnabled -> "Listening for audio playback"
+                            effectiveEnabled -> "Playback callback registered"
+                            unavailable -> "Manual controls retained"
+                            starting -> "Registering playback callback"
                             serviceRunning -> "Service running — enable to start monitoring"
                             else -> "Service not running — tap on to start"
                         },
@@ -244,7 +255,7 @@ fun TestVolumeCard(
                         color = TextPrimary
                     )
                     Text(
-                        text = "Triggers SystemUI volume panel & verifies volume stays unchanged",
+                        text = "Requests SystemUI panel and checks volume readback; confirm the panel visually",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -267,7 +278,11 @@ fun TestVolumeCard(
                         Text(
                             text = testResult,
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                            color = if (testResult.startsWith("✓")) StatusActiveGreen else Color.Red
+                            color = when {
+                                testResult.startsWith("✓") -> StatusActiveGreen
+                                testResult.startsWith("✗") -> Color.Red
+                                else -> StatusPausedAmber
+                            }
                         )
                     }
                 }

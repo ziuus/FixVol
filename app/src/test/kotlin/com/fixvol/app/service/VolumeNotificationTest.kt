@@ -16,8 +16,8 @@ class VolumeNotificationTest {
         )
         assertTrue(text.contains("7 / 15"))
         assertTrue(text.contains("Volume:"))
-        assertTrue(text.contains("Native volume control active"))
-        assertEquals("Volume: 7 / 15 — Native volume control active", text)
+        assertTrue(text.contains("Playback callback registered"))
+        assertEquals("Volume: 7 / 15 — Playback callback registered", text)
     }
 
     @Test
@@ -30,7 +30,7 @@ class VolumeNotificationTest {
         )
         assertTrue(text.contains("Muted"))
         assertTrue(text.contains("0 / 15"))
-        assertEquals("Volume: Muted (0 / 15) — Native volume control active", text)
+        assertEquals("Volume: Muted (0 / 15) — Playback callback registered", text)
     }
 
     @Test
@@ -42,6 +42,17 @@ class VolumeNotificationTest {
             detailed = false
         )
         assertEquals("Volume: 10 / 15", text)
+    }
+
+    @Test
+    fun unavailableMonitoringDoesNotClaimActive() {
+        val text = PlaybackMonitorService.formatNotificationText(
+            volume = 7, maxVolume = 15, isMuted = false,
+            monitoring = PlaybackMonitorService.MonitoringStatus.UNAVAILABLE
+        )
+        assertTrue(text.contains("Automatic monitoring unavailable"))
+        assertTrue(text.contains("manual controls retained"))
+        assertTrue(!text.contains("Playback callback registered"))
     }
 
     @Test

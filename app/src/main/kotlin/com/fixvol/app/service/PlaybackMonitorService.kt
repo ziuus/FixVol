@@ -32,6 +32,8 @@ import com.fixvol.app.data.FixVolSettings
 import com.fixvol.app.data.SettingsRepository
 import com.fixvol.app.ui.MainActivity
 import com.fixvol.app.ui.ScreenshotActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -53,6 +55,7 @@ class PlaybackMonitorService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "PlaybackMonitorService onCreate")
+        _monitoringStatus.value = MonitoringStatus.STARTING
 
         nativeVolumeController = NativeVolumeController(this)
         eventCoordinator = EventCoordinator(nativeVolumeController)
@@ -107,7 +110,13 @@ class PlaybackMonitorService : LifecycleService() {
             )
         }.launchIn(lifecycleScope)
 
-        playbackMonitor.startMonitoring()
+        _monitoringStatus.value = if (playbackMonitor.startMonitoring()) {
+            MonitoringStatus.LISTENING
+        } else {
+            Log.w(TAG, "Automatic playback monitoring unavailable; manual controls retained")
+            MonitoringStatus.UNAVAILABLE
+        }
+        updateNotification()
     }
 
     override fun onDestroy() {
@@ -123,6 +132,7 @@ class PlaybackMonitorService : LifecycleService() {
         volumeReceiver = null
         audioRouteDetector.stopMonitoring()
         playbackMonitor.stopMonitoring()
+        _monitoringStatus.value = MonitoringStatus.STOPPED
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -261,7 +271,7 @@ class PlaybackMonitorService : LifecycleService() {
                 "FixVol Service Status",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Shows that native volume monitoring is active"
+                description = "Volume controls and automatic playback monitoring status"
                 setShowBadge(false)
             }
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -417,7 +427,7 @@ class PlaybackMonitorService : LifecycleService() {
     private fun updateNotification() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("FixVol")
-            .setContentText(formatNotificationText(currentVolumeLevel, currentMaxVolume, isMuted, detailed = true))
+            .setContentText(formatNotificationText(currentVolumeLevel, currentMaxVolume, isMuted, detailed = true, monitoring = _monitoringStatus.value))
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -453,7 +463,11 @@ class PlaybackMonitorService : LifecycleService() {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    enum class MonitoringStatus { STOPPED, STARTING, LISTENING, UNAVAILABLE }
+
     companion object {
+        private val _monitoringStatus = MutableStateFlow(MonitoringStatus.STOPPED)
+        val monitoringStatus = _monitoringStatus.asStateFlow()
         private const val TAG = "PlaybackMonitorService"
         private const val CHANNEL_ID = "fixvol_monitoring_channel"
         private const val NOTIFICATION_ID = 1001
@@ -481,9 +495,19 @@ class PlaybackMonitorService : LifecycleService() {
         private const val POWER_MENU_REQUEST_CODE = 4
         private const val OPEN_APP_REQUEST_CODE = 5
 
-        fun formatNotificationText(volume: Int, maxVolume: Int, isMuted: Boolean, detailed: Boolean = true): String {
+        fun formatNotificationText(
+            volume: Int, maxVolume: Int, isMuted: Boolean, detailed: Boolean = true,
+            monitoring: MonitoringStatus = MonitoringStatus.LISTENING
+        ): String {
             val volStr = if (isMuted) "Muted ($volume / $maxVolume)" else "$volume / $maxVolume"
-            return if (detailed) "Volume: $volStr — Native volume control active" else "Volume: $volStr"
+            if (!detailed) return "Volume: $volStr"
+            val status = when (monitoring) {
+                MonitoringStatus.LISTENING -> "Playback callback registered"
+                MonitoringStatus.STARTING -> "Starting automatic monitoring"
+                MonitoringStatus.UNAVAILABLE -> "Automatic monitoring unavailable; manual controls retained"
+                MonitoringStatus.STOPPED -> "Automatic monitoring stopped"
+            }
+            return "Volume: $volStr — $status"
         }
 
         fun startService(context: Context) {
