@@ -7,6 +7,7 @@ import com.fixvol.app.audio.PlaybackState
 import com.fixvol.app.rules.GlobalRules
 import com.fixvol.app.rules.RuleDecision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -247,4 +248,61 @@ class EventCoordinatorTest {
         assertEquals(0L, coordinator.triggeredCount)
         assertEquals(1L, coordinator.ignoredCount)
     }
+    @Test
+    fun legacySyntheticPlaybackTaps_areSuppressedByAutomaticPolicy() {
+        val mediaAutoDisabled = GlobalRules(
+            enabled = true,
+            categoryRules = mapOf(AudioCategory.MEDIA to false)
+        )
+        for (name in listOf("notification_tap", "floating_volume_tap")) {
+            val legacyTap = createEvent(packageName = name, audioRoute = AudioRoute.UNKNOWN)
+                .copy(state = PlaybackState.ACTIVE)
+            assertEquals(RuleDecision.IGNORE, coordinator.processEvent(legacyTap, mediaAutoDisabled, appRules))
+        }
+        assertEquals(0, fakeController.requestCount)
+        assertEquals(2L, coordinator.ignoredCount)
+        // The same user can still request the panel directly.
+        assertTrue(coordinator.requestManualVolumePanel())
+        assertEquals(1, fakeController.requestCount)
+        assertEquals(AudioCategory.MEDIA, fakeController.requestedCategory)
+        assertEquals(2L, coordinator.ignoredCount)
+    }
+
+    @Test
+    fun manualRequest_repeatedTapsAreNotDebounced() {
+        repeat(3) { assertTrue(coordinator.requestManualVolumePanel()) }
+        assertEquals(3, fakeController.requestCount)
+        assertEquals(AudioCategory.MEDIA, fakeController.requestedCategory)
+        assertEquals(0L, coordinator.totalEventsCount)
+        assertEquals(0L, coordinator.triggeredCount)
+        assertEquals(0L, coordinator.ignoredCount)
+    }
+
+    @Test
+    fun manualRequest_doesNotModifyAutomaticPlaybackCooldown() {
+        assertEquals(RuleDecision.SHOW, coordinator.processEvent(createEvent(), globalRules, appRules))
+        // The user should be able to reopen a panel even when an automatic
+        // request just happened. No simulated time advances.
+        assertTrue(coordinator.requestManualVolumePanel())
+        assertEquals(2, fakeController.requestCount)
+        assertEquals(1L, coordinator.totalEventsCount)
+        assertEquals(1L, coordinator.triggeredCount)
+        assertEquals(RuleDecision.IGNORE, coordinator.processEvent(createEvent(), globalRules, appRules))
+        assertEquals(2, fakeController.requestCount)
+        assertEquals(2L, coordinator.totalEventsCount)
+        assertEquals(1L, coordinator.ignoredCount)
+    }
+
+    @Test
+    fun manualRequest_rejectionReturnsFailureAndAllowsImmediateRetry() {
+        fakeController.shouldSucceed = false
+        assertFalse(coordinator.requestManualVolumePanel())
+        fakeController.shouldSucceed = true
+        assertTrue(coordinator.requestManualVolumePanel())
+        assertEquals(2, fakeController.requestCount)
+        assertEquals(0L, coordinator.totalEventsCount)
+        assertEquals(0L, coordinator.triggeredCount)
+        assertEquals(0L, coordinator.ignoredCount)
+    }
+
 }
