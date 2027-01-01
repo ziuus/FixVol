@@ -34,6 +34,20 @@ class EventCoordinator(
     var lastActionDescription: String = "None"
         private set
 
+    /**
+     * A user explicitly asked for the media volume panel. Automatic playback
+     * rules and debounce windows must not suppress a replacement hardware key.
+     * This does not update automatic playback history or statistics.
+     */
+    fun requestManualVolumePanel(): Boolean {
+        return try {
+            nativeVolumeController.requestVolumeUi(AudioCategory.MEDIA)
+        } catch (e: Exception) {
+            Log.w(TAG, "Manual volume panel request failed", e)
+            false
+        }
+    }
+
     fun processEvent(
         event: PlaybackEvent,
         globalRules: GlobalRules,

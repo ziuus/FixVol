@@ -36,6 +36,8 @@ Android SystemUI volume panel appears
 
 The automatic native-panel request uses `ADJUST_SAME` to ask Android to leave the volume unchanged. Explicit volume-up, volume-down and mute controls are separate actions.
 
+When the notification or floating controls are active, tapping **Volume** explicitly requests Android's media volume panel, independently of automatic playback category rules and cooldown. A rejected request reports failure rather than silently pretending the panel appeared; whether Android actually displays it remains device-dependent.
+
 ---
 
 ## ✨ Features

@@ -17,14 +17,12 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.fixvol.app.R
-import com.fixvol.app.audio.AudioCategory
 import com.fixvol.app.audio.AudioRouteDetector
-import com.fixvol.app.audio.PlaybackEvent
-import com.fixvol.app.audio.PlaybackState
 import com.fixvol.app.audio.PlaybackMonitor
 import com.fixvol.app.core.EventCoordinator
 import com.fixvol.app.core.NativeVolumeController
@@ -139,23 +137,9 @@ class PlaybackMonitorService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             TRIGGER_VOLUME_ACTION -> {
-                Log.d(TAG, "Notification tap triggered volume panel request")
-                try {
-                    eventCoordinator.processEvent(
-                        event = PlaybackEvent(
-                            id = "notification_tap",
-                            packageName = "notification_tap",
-                            uid = 0,
-                            usage = null,
-                            contentType = null,
-                            category = AudioCategory.MEDIA,
-                            state = PlaybackState.ACTIVE
-                        ),
-                        globalRules = currentSettings.globalRules,
-                        appRules = currentSettings.appRules
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to trigger volume from notification", e)
+                Log.d(TAG, "User requested the media volume panel")
+                if (!eventCoordinator.requestManualVolumePanel()) {
+                    Toast.makeText(this, "Android could not open the volume panel. Try again or use the in-app controls.", Toast.LENGTH_SHORT).show()
                 }
             }
             VOL_UP_ACTION -> {
