@@ -31,26 +31,11 @@ lint:
 	@echo "=== Running lint checks ==="
 	$(GRADLE) :app:lintDebug
 
-changelog:
-	@echo "=== Updating CHANGELOG.md for v1.5.0 ==="
-	bash scripts/patch-changelog.sh
+# Historical hardcoded tag/push/changelog recipes were unsafe and stale.
+# No automated tag creation, push, or changelog mutation is provided here.
+changelog tag push:
+	@echo "Blocked stale release action; use bash release.sh --help for read-only preflight." >&2
+	@exit 1
 
-tag:
-	@echo "=== Creating v1.5.0 git tag ==="
-	git tag v1.5.0
-	@echo "Tag v1.5.0 created. Run 'make push' to push."
-
-push: tag
-	@echo "=== Pushing to origin (triggers CI release) ==="
-	git push origin master v1.5.0
-	@echo "CI release workflow triggered. Check GitHub Actions for status."
-
-all: clean lint test release changelog tag
-	@echo ""
-	@echo "=== FixVol v1.5.0 release pipeline complete ==="
-	@echo "Debug APK:  app/build/outputs/apk/debug/app-debug.apk"
-	@echo "Release:    app/build/outputs/apk/release/app-release-unsigned.apk (unsigned locally)"
-	@echo "Changelog:  CHANGELOG.md updated"
-	@echo "Tag:        v1.5.0 created locally"
-	@echo ""
-	@echo "Next: run 'make push' to push and trigger the signed CI build."
+all: clean lint test release
+	@echo "Local build/test complete. No release tag or publication was attempted."

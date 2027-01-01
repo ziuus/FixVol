@@ -174,14 +174,17 @@ Go to **GitHub → Settings → Secrets and variables → Actions → New reposi
 | `KEY_ALIAS` | `fixvol` |
 | `KEY_PASSWORD` | Your `--keypass` value |
 
-### 4 — Publish a new release
+### 4 — Prepare a new release (read-only preflight)
+
+Choose an explicit stable version strictly newer than the currently released version, add reviewed notes for it in `CHANGELOG.md`, and independently verify the previous **signed stable** APK's package ID, signing certificate and versionCode (not its debug APK or an inferred versionCode). Then inspect the local preflight usage:
 
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+bash release.sh --help
 ```
 
-The release workflow triggers automatically, builds a signed APK named `FixVol-v1.3.0.apk`, and publishes a GitHub Release that Obtainium picks up.
+Supply `--version vX.Y.Z`, `--previous-version vA.B.C`, and `--previous-version-code` from that verified prior release. After a local release build, supply `--metadata /path/to/release/output-metadata.json` to check the declared release variant, package, exact version/code and expected single `app-release.apk` output. The helper does not build, sign, edit the changelog, create a tag, push, publish or install anything. The reported asset name is `FixVol-vX.Y.Z.apk`; a passing metadata check alone does **not** verify an APK's actual manifest, signature, installability or compatibility.
+
+The old hardcoded tag/push/changelog Makefile helpers are disabled. Before any separately authorized publication, verify the actual signed APK against the existing signing certificate and app ID, and complete a native upgrade without uninstalling or losing settings. The existing GitHub release workflow is tag-triggered; this preflight does not trigger it.
 
 ---
 
